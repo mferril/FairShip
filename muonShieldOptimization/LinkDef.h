@@ -12,4 +12,5 @@
 #pragma link C++ class  exitHadronAbsorber-;
 #pragma link C++ class  pyFairModule-;
 #pragma link C++ class  ShipRunConfiguration-;
+#pragma link C++ class  ShipSteppingAction-;
 #endif

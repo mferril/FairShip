@@ -12,6 +12,18 @@ it in future.
 
 ## Unreleased
 
+### Changed
+
+* `--FastMuon` and `--FollowMuon` in `run_simScript.py` apply to every generator, not only `--MuonBack`, e.g. to transport only the muons of a `--ttree` sample before `newMuonDIS/prepareEvents.py`, which uses only the muon's hits and the tracks it creates directly.
+* `TTreeGenerator` (`--ttree`) reads `px, py, pz, x, y, z, w` as float (the layout of the CUDA muon files, e.g. `Entrance_MS5_*.root`) and `id` as the PDG code (mu+ = -13). An `id` of +-1 (the charge sign of the `Entrance_MS5` files) stops the run instead of being taken as a quark; such files must be converted to PDG codes. Files with double branches, such as those written by `python/experimental/eminem_importer.py`, no longer load.
+
+### Added
+
+* `run_simScript.py --removeEmptyEvents`: after the run, keep only events with a hit in a detector (the scoring planes do not count), as `--MuonBack` already does, for any generator. With `--ttree`, each kept event gets the branch `muon_index` (Long64_t) = its input row + `--muonIndexOffset` (default 0), which prepareEvents copies, so a muon can be traced back to its input file.
+* `newMuonDIS`: interactions in the muon shield (MS) use the last 53 cm of shield material instead of 20 cm, i.e. all shield after the scoring plane of the CUDA/NFlow muons (z = 3165 cm, 53 cm before the shield end at 3218 cm), and the backward trace of a muon with a UBT hit stops at the muon's own start position, so no interaction is placed upstream of where the muon started (`kMuonShieldTailZ` in `MuDISDefs.h`, `MuGeoProcessor::FillMuonPath`).
+* `newMuonDIS/prepareEvents.py` copies an optional input branch `muon_index` (Long64_t) to a new per-muon branch `muon_index` of the `MuonDIS` tree (`-1` if absent), and `filterEvents.py` keeps it, so prepared and replayed DIS interactions can be traced back to the input muon; replayed events reach it through `muDIS_muEntry`.
+* `--stopAfterTD` in `run_simScript.py` kills every track whose Geant4 step ends downstream of the timing detector (`ShipGeo.TimeDet.z + ShipGeo.TimeDet.DZ`), through `ShipSteppingAction::SetStopZ`, so that nothing is transported beyond the last detector `newMuonDIS/prepareEvents.py` uses. Off by default.
+
 ## 26.10 - 2026-10-28
 
 This release changes the geometry and the default field maps, and fixes bugs

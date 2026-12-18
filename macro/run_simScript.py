@@ -257,6 +257,27 @@ parser.add_argument(
     action="store_true",
 )
 parser.add_argument(
+    "--stopAfterTD",
+    dest="stopAfterTD",
+    help="Stop every track once it passes the end of the timing detector",
+    action="store_true",
+)
+parser.add_argument(
+    "--removeEmptyEvents",
+    dest="removeEmptyEvents",
+    help="After the run, keep only events with a hit in a detector (scoring planes do not count), as --MuonBack "
+    "does. With --ttree, every kept event gets the branch muon_index = its input row + --muonIndexOffset",
+    action="store_true",
+)
+parser.add_argument(
+    "--muonIndexOffset",
+    dest="muonIndexOffset",
+    help="Added to muon_index (with --ttree --removeEmptyEvents), e.g. job number x muons per file, so that it is "
+    "unique across input files (default 0)",
+    default=0,
+    type=int,
+)
+parser.add_argument(
     "--MuonBackFromOrigin",
     dest="muonBackFromOrigin",
     help="MuonBack with run_fixedTarget input: start the scored tracks at their production vertex instead of where "
@@ -489,6 +510,8 @@ if options.nEvents is None and not options.newmudis:
 
 if options.mudis and options.newmudis:
     parser.error("--MuDIS and --NewMuDIS are mutually exclusive")
+if options.muonIndexOffset and not (options.ttree and options.removeEmptyEvents):
+    parser.error("--muonIndexOffset needs --ttree and --removeEmptyEvents (it only sets muon_index)")
 # Handle SND_design: allow 'all' (case-insensitive) or list of ints
 available_snd_designs = [1, 2]  # Extend this list as new designs are added
 if any(str(x).lower() == "all" for x in options.SND_design):
@@ -1036,15 +1059,20 @@ if options.muonback:
             "with MCTracksWithHitsOnly",
             MCTracksWithHitsOnly,
         )
-    if options.followMuon:
-        options.fastMuon = True
-        modules["Veto"].SetFollowMuon()
-    if options.fastMuon:
-        modules["Veto"].SetFastMuon()
 
     # optional, boost gamma2muon conversion
     # ROOT.kShipMuonsCrossSectionFactor = 100.
 #
+# for any generator, e.g. --ttree muons for newMuonDIS
+if options.followMuon:
+    options.fastMuon = True
+    modules["Veto"].SetFollowMuon()
+if options.fastMuon:
+    modules["Veto"].SetFastMuon()
+if options.stopAfterTD:
+    stop_z = ship_geo.TimeDet.z + ship_geo.TimeDet.DZ
+    ROOT.ShipSteppingAction.SetStopZ(stop_z)
+    print(f"Every track is stopped beyond the end of the timing detector, z = {stop_z:.2f} cm")
 if options.cosmics:
     assert Opt_high is not None  # guaranteed by the same options.cosmics check above
     primGen.SetTarget(0.0, 0.0)
@@ -1197,7 +1225,7 @@ if not options.reproducible:
 
 
 # remove empty events
-if options.muonback:
+if options.muonback or options.removeEmptyEvents:
     tmpFile = outFile + "tmp"
     target = os.path.normpath(outFile)
     fin: ROOT.TFile | None = None
@@ -1214,6 +1242,12 @@ if options.muonback:
 
     sTree = t.CloneTree(0)
     nEvents = 0
+    # With --ttree, event k reads input row firstEvent + k; once empty events are removed that is no longer the
+    # entry number, so keep it in a branch.
+    muonIndex = None
+    if options.removeEmptyEvents and options.ttree:
+        muonIndex = array("q", [0])
+        sTree.Branch("muon_index", muonIndex, "muon_index/L")
     # Collect branch names containing 'Point' - these are the sensitive detector hit containers
     pointContainers = []
     for branch in sTree.GetListOfBranches():
@@ -1226,7 +1260,8 @@ if options.muonback:
     pointContainers = [n for n in pointContainers if n not in ("CaloScoringPlanePoint", "UpstreamTaggerScoringPoint")]
 
     # Filter out empty events (events with no hits in any Point container)
-    for event in t:
+    nAll = t.GetEntries()
+    for entry, event in enumerate(t):
         empty = True
         for containerName in pointContainers:
             container = getattr(sTree, containerName)
@@ -1235,6 +1270,8 @@ if options.muonback:
                 break
 
         if not empty:
+            if muonIndex is not None:
+                muonIndex[0] = options.muonIndexOffset + options.firstEvent + entry
             sTree.Fill()
             nEvents += 1
 
@@ -1267,7 +1304,7 @@ if options.muonback:
     fSink.SetOutTree(sTree)
 
     fout.Close()
-    print("removed empty events, left with:", nEvents)
+    print("removed empty events, left with:", nEvents, "of", nAll)
     rc1 = os.system("rm  " + outFile)
     rc2 = os.system("mv " + tmpFile + " " + outFile)
     fin.SetWritable(False)  # bpyass flush error

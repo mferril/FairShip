@@ -1056,6 +1056,7 @@ void MuDISFilter::ProcessEvents() {
       foutEv.tdPt = *finEv.tdPt;
       foutEv.pathLength = finEv.pathLength;
       foutEv.pathLengthByMat = finEv.pathLengthByMat;
+      foutEv.muonIndex = finEv.muonIndex;
       if (fouttree->Fill() < 0)
         throw std::runtime_error("Failed writing MuonDIS entry");
       ++selected;

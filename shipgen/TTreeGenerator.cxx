@@ -105,7 +105,15 @@ Bool_t TTreeGenerator::ReadEvent(FairPrimaryGenerator* primGen) {
   }
 
   // Position in cm, momentum in GeV/c. e < 0 makes FairPrimaryGenerator
-  // compute the energy from the momentum and PDG mass.
+  // compute the energy from the momentum and PDG mass. id is the PDG code
+  // (mu+ = -13, mu- = 13); +-1 is the charge sign of the Entrance_MS5 files,
+  // which would be taken as a quark: refuse it.
+  if (fPdgId == 1 || fPdgId == -1) {
+    LOG(error) << "TTreeGenerator: entry " << fCurrentEvent << " has id "
+               << fPdgId << ", a charge sign, not a PDG code; convert the file "
+               << "so that id is the PDG code (mu+ = -13)";
+    return kFALSE;
+  }
   primGen->AddTrack(fPdgId, fPx, fPy, fPz, fX, fY, fZ, -1, true, -9e9, 0.,
                     fWeight);
 

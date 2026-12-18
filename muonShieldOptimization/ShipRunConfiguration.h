@@ -21,9 +21,18 @@ class G4Step;
 /// splitting is only unbiased if the decision to split a step does not depend
 /// on whether the particle decays in it, so it runs from here instead, for
 /// every step.
+///
+/// Optionally it also kills every track whose step ends downstream of a z
+/// plane (SetStopZ), e.g. the end of the timing detector, so that nothing is
+/// transported where it is not needed.
 class ShipSteppingAction : public TG4SteppingAction {
  public:
   void SteppingAction(const G4Step* step) override;
+  /// Kill tracks whose step ends at z > z_cm (cm); off by default.
+  static void SetStopZ(double z_cm);
+
+ private:
+  static double fgStopZ;  ///< in Geant4 units (mm); +infinity when off
 };
 
 /// Geant4 VMC run configuration installing ShipSteppingAction.

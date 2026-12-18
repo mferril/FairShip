@@ -26,8 +26,10 @@
 
 namespace ShipMuDIS {
 static const unsigned nMats = 10;
-// Last shield material in accumulated z (cm), excluding gaps.
-inline constexpr double kMuonShieldTailZ = 20.;
+// Last shield material in accumulated z (cm), excluding gaps: 53 cm = shield end
+// (z = 3218 cm) - scoring plane of the CUDA/NFlow muons (z = 3165 cm, 50 cm before
+// the end of the CUDA shield), so all shield material after the plane is used.
+inline constexpr double kMuonShieldTailZ = 53.;
 
 enum MatType {
   MS = 0,
@@ -108,6 +110,7 @@ struct MuonBranches {
   std::vector<TimeDetPoint> tdPt;
   double pathLength = 0.;
   std::array<double, nMats> pathLengthByMat = {};
+  Long64_t muonIndex = -1;  // input muon_index, -1 if the input has none
   MuonDISBranches br[nMats];
   void InitTree(TTree*& aT) {
     aT->Branch("muon_MCTracks", &mcTrks);
@@ -116,6 +119,7 @@ struct MuonBranches {
     aT->Branch("muon_UBTPoints", &ubtPt);
     aT->Branch("muon_TDPoints", &tdPt);
     aT->Branch("muon_path_length", &pathLength);
+    aT->Branch("muon_index", &muonIndex);
     for (unsigned i(0); i < nMats; ++i) {
       aT->Branch("muon_path_length_" + MatTypeStr[i], &pathLengthByMat[i]);
       br[i].InitTree(aT, MatTypeStr[i]);
@@ -134,6 +138,7 @@ struct MuonBranches {
     tdPt.reserve(nMax);
     pathLength = 0.;
     pathLengthByMat.fill(0.);
+    muonIndex = -1;
   };
 };
 
@@ -164,6 +169,7 @@ struct CBMSimBranches {
   std::vector<UpstreamTaggerPoint>* ubtPt = nullptr;
   std::vector<strawtubesPoint>* sstPt = nullptr;
   std::vector<TimeDetPoint>* tdPt = nullptr;
+  Long64_t muonIndex = -1;  // optional input branch muon_index
 
   bool Setup(TChain* tree) {
     fTreeNumber = -1;
@@ -182,6 +188,7 @@ struct CBMSimBranches {
       fValid &= BindInputBranch(current, "vetoPoint", &sbtPt);
       fValid &= BindInputBranch(current, "UpstreamTaggerPoint", &ubtPt);
       fValid &= BindInputBranch(current, "strawtubesPoint", &sstPt);
+      fValid &= BindInputBranch(current, "muon_index", &muonIndex, false);
     }
     return fValid;
   }
@@ -193,6 +200,7 @@ struct CBMSimBranches {
     fUBT.clear();
     fSST.clear();
     fTD.clear();
+    muonIndex = -1;
     MCTrack = &fTracks;
     sbtPt = &fSBT;
     ubtPt = &fUBT;
@@ -320,6 +328,7 @@ struct MuonInBranches {
   std::vector<TimeDetPoint>* tdPt = nullptr;
   double pathLength = 0.;
   std::array<double, nMats> pathLengthByMat = {};
+  Long64_t muonIndex = -1;  // optional branch muon_index (older files: -1)
   MuonDISInBranches br[nMats];
 
   bool Setup(TTree* tree) {
@@ -340,6 +349,7 @@ struct MuonInBranches {
       fValid &= BindInputBranch(current, "muon_UBTPoints", &ubtPt);
       fValid &= BindInputBranch(current, "muon_SSTPoints", &sstPt);
       fValid &= BindInputBranch(current, "muon_path_length", &pathLength);
+      fValid &= BindInputBranch(current, "muon_index", &muonIndex, false);
       for (unsigned i = 0; i < nMats; ++i) {
         const TString name = "muon_path_length_" + MatTypeStr[i];
         fValid &= BindInputBranch(current, name, &pathLengthByMat[i]);
@@ -363,6 +373,7 @@ struct MuonInBranches {
     tdPt = &fTD;
     pathLength = 0.;
     pathLengthByMat.fill(0.);
+    muonIndex = -1;
     for (auto& material : br) material.Clear();
   }
   std::vector<ShipMCTrack> fTracks;

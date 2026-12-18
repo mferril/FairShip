@@ -481,6 +481,7 @@ void MuDISProcessor::ProcessMuons() {
     }
 
     initEvent();
+    foutEv.muonIndex = finEv.muonIndex;
     fillMCTracks(muIdx);
     fillUBTHits(muIdx);
     fillSBTHits(muIdx);

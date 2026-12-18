@@ -131,8 +131,8 @@ SBT, each of Tr1--Tr4, and TD. Available hits are ordered in z. A non-forward
 
 - A muon with a UBT hit always starts at UBT, independently of the MC start
   position or magnet shapes. It is traced backwards along the UBT direction
-  through material, stopping after 20 cm of accumulated MS z, excluding gaps,
-  or at the shield entrance. These slices use the UBT momentum and time and
+  through material, stopping after 53 cm of accumulated MS z, excluding gaps,
+  at the shield entrance, or at the muon's own start position, whichever comes first. These slices use the UBT momentum and time and
   are stored in increasing z. The forward path starts at UBT and uses POCAs
   with subsequent detector hits. Backward lines that miss MS are counted
   separately in the diagnostic summary; their start and UBT measurements
@@ -163,7 +163,7 @@ deviation tolerance; geometry navigation and DIS vertex sampling use the same ch
 POCAs between measurements set switching z planes; each line remains anchored
 to its own position, momentum and time. Times before a reference measurement
 are extrapolated backwards. DIS vertices are sampled uniformly in path length.
-MS sampling uses at most the last 20 cm of accumulated material z, excluding
+MS sampling uses at most the last 53 cm of accumulated material z, excluding
 gaps, converted to actual trajectory length.
 
 Transverse gaps at the switching planes are excluded from the path length.
@@ -194,7 +194,7 @@ for DIS vertex sampling, excluding `REST`, and `muon_path_length_<MatType>`
 branches for `MS`, `UBT`, `SBTsens`, `SBTfr`, `SSTsens`, `SSTfr`, `HE`, `AIR`,
 `HeBalloon`, and `REST`. These
 lengths are in cm and exclude transverse POCA jumps. The MS length uses only
-the last 20 cm in accumulated z (or the full MS path if shorter), converted
+the last 53 cm in accumulated z (or the full MS path if shorter), converted
 to trajectory length, matching the vertex sampling and DIS weight interval.
 The full REST length is saved separately in `muon_path_length_REST`.
 
@@ -250,6 +250,9 @@ geometry scan (also available as `MuDISProcessor::CheckAllVolumes()`).
 ## Structure of output tree:
 
 - branches muon_* : input muon information. Size: number of entries processed.
+- branch `muon_index` (Long64_t): copied from an input branch `muon_index`, e.g. the muon's row in the generated
+  muon sample, so every muon and its DIS interactions can be traced back; `-1` if the input has none. The filter
+  copies it.
 - branch `muon_nDISevt_<VOL>`: number of DIS interactions stored for each volume; after filtering, this is the number of surviving interactions.
 - branch `muon_nDISGenerated_<VOL>`: actual number of generated interactions before filtering, copied unchanged by the filter (including repeated filtering). `-1` means the muon never crossed the material; `0` means it crossed but no interactions were generated (including REST, where generation is disabled).
 - branch `muon_pPythia_<VOL>`: scalar beam momentum passed to Pythia6 in GeV/c, taken from the first path slice in that material. Set to `-1` when Pythia is not initialized for that material.

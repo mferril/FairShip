@@ -580,7 +580,10 @@ std::map<std::string, MuonPath>& MuGeoProcessor::FillMuonPath() {
 
   if (fTraceBackward) {
     const double high = std::min(fUBT.position.Z(), fZmax);
-    const double low = std::isfinite(fShieldMinZ) ? fShieldMinZ : fZmin;
+    // Never trace back past the muon's own start (e.g. the scoring plane of the
+    // input muons): no material upstream of it was crossed in this simulation.
+    const double low = std::max(std::isfinite(fShieldMinZ) ? fShieldMinZ : fZmin,
+                                fStart.position.Z());
     if (high > low && !Trace(fUBT, high, low, true)) {
       fPathMap.clear();
       return fPathMap;
