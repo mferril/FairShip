@@ -1070,7 +1070,11 @@ if options.followMuon:
 if options.fastMuon:
     modules["Veto"].SetFastMuon()
 if options.stopAfterTD:
-    stop_z = ship_geo.TimeDet.z + ship_geo.TimeDet.DZ
+    # Back face of the timing detector. TimeDet.z is the centre of the first bar row, not of the detector; the last
+    # bar layer (odd rows of the odd columns) is dzBarRow + dzBarCol further downstream (TimeDet::GetZBar), and every
+    # bar is zBar thick.
+    td = ship_geo.TimeDet
+    stop_z = td.z + td.dzBarRow + td.dzBarCol + td.zBar / 2
     ROOT.ShipSteppingAction.SetStopZ(stop_z)
     print(f"Every track is stopped beyond the end of the timing detector, z = {stop_z:.2f} cm")
 if options.cosmics:

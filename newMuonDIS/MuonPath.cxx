@@ -98,6 +98,10 @@ std::string MuonPath::GetLabel(const std::string& aVol,
   std::string label = "REST";
   if (aVol.find("Magn") != aVol.npos)
     label = "MS";
+  // The vacuum scoring planes (UpstreamTaggerScoringPlane1/2, CaloScoringPlane)
+  // only count crossing tracks: they are not material, so no DIS there.
+  else if (aVol.find("ScoringPlane") != aVol.npos)
+    label = "REST";
   else if (aVol.find("Upstream") != aVol.npos)
     label = "UBT";
   // The balloon skin includes the walls and both lids; decay_medium is HE.

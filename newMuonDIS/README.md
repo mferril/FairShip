@@ -16,7 +16,7 @@ This folder contains the necessary processors to create DIS events from input mu
   - UBT, SBT, SST and TD hits are all hits with a GetTrackID() equal to the input muon track ID.
   - The separate volumes are:
     - muon shield "MS"
-    - UBT detector "UBT" (now just a dummy plane)
+    - UBT detector "UBT": volumes whose name contains "Upstream" (the UBT scintillator tiles, UpstreamTaggerRegion_*), except the vacuum scoring planes UpstreamTaggerScoringPlane1/2, which are "REST"
     - SBT detector "SBTsens" for liquid scintillator and "SBTfr" for frame material
     - SST detector "SSTsens" for the straw-tracker sensitive volume and "SSTfr" for frame material
     - Helium "HE"
@@ -91,7 +91,7 @@ generator must outlive the output tree. Each simulated `cbmsim` event contains:
 | `muDIS_muEntry` | `Int_t` | Zero-based input muon entry across the input chain, including the start offset. For filtered input this refers to the filtered tree. |
 | `muDIS_disIndex` | `Int_t` | Zero-based DIS index within that muon's current material in the input tree (`fnmuDis` before advancement). |
 | `muDIS_xsec` | `Double_t` | Always `-1` until the input cross sections are reliable. |
-| `muDIS_pPythia` | `Double_t` | Beam momentum from `muon_pPythia_<material>`, in GeV/c. |
+| `muDIS_pPythia` | `Double_t` | Beam momentum Pythia6 was started with for this interaction, in GeV/c: `mudis_DISpPythia_<material>`, or `muon_pPythia_<material>` for inputs made before that branch. |
 | `muDIS_nGenerated` | `std::vector<Int_t>` | Actual counts before filtering from `muon_nDISGenerated_<material>`, in `MatTypeStr` order: MS, UBT, SBTsens, SBTfr, SSTsens, SSTfr, HE, AIR, HeBalloon, REST. `-1` means not crossed; `0` means crossed but no interactions generated. |
 
 `GetMaterial()` still exposes the enum value after a successful `ReadEvent()`.
@@ -247,6 +247,40 @@ geometry scan (also available as `MuDISProcessor::CheckAllVolumes()`).
   section using the two closest momentum values recorded for the event
   (e.g. start and UBT for the MS).
 
+- Option `prepareEvents.py --pythia-bin-width r` (default 0: the behaviour
+  above, unchanged). With r > 0 every interaction uses the momentum of the
+  path piece holding its vertex (the vertex momentum, from the nearest
+  measured hit) instead of the momentum where the muon enters the material,
+  and Pythia6 is started once per muon charge, target and logarithmic
+  momentum bin of relative width r (from 2 GeV/c) instead of twice per muon
+  and material. Pythia6 runs at the bin's log centre, within a factor
+  sqrt(1 + r) of the vertex momentum (0.5% for r = 0.01); a tiny r such as
+  1e-6 gives the vertex momentum itself. The job runs in three passes with one
+  Pythia6: (1) paths and vertices of all muons, (2) per bin and target one
+  start and that group's events, (3) the muons written in input order (their
+  hits are copied from the input again). Targets are split as without the
+  option (first half of `-d` on protons). A vertex whose momentum is below
+  2 GeV/c is not generated, and its share of `wDIS` is dropped (the weight is
+  divided by all sampled vertices). The vertices of all muons and the outgoing
+  particles of all interactions are held in memory until pass 3. The width is
+  stored in the output file as `TParameter<double>` `pythiaBinWidth`.
+
+- Option `prepareEvents.py --pythia-warmup N` (default 0: no warm-up). At
+  each start Pythia6 estimates the maximum of every subprocess cross section
+  and accepts events against it. At high momentum the estimates of the
+  elastic (ISUB 91) and gamma* q -> q (ISUB 99) subprocesses are too low, so
+  the first events after a start have too few of them and too many hard-QCD
+  events, i.e. too high a multiplicity; each violation raises the maximum, so
+  later events are right. Without the option every start keeps its first
+  events. With N > 0, N events are generated after every start (both targets,
+  with or without `--pythia-bin-width`) and thrown away: they are not written,
+  not counted in `-d`, and change no weight (vertices use `gRandom`, Pythia6
+  its own generator, and `wDIS` does not use Pythia6's cross section). Tested
+  at 3, 10, 80 and 200 GeV/c: N = 1000 gives the same events as one long run.
+  The log reports the warm-up time, how many warm-up and kept events violated
+  a maximum (`MSTI(10)`), and N is stored as `TParameter<int>`
+  `pythiaWarmup`.
+
 ## Structure of output tree:
 
 - branches muon_* : input muon information. Size: number of entries processed.
@@ -255,7 +289,8 @@ geometry scan (also available as `MuDISProcessor::CheckAllVolumes()`).
   copies it.
 - branch `muon_nDISevt_<VOL>`: number of DIS interactions stored for each volume; after filtering, this is the number of surviving interactions.
 - branch `muon_nDISGenerated_<VOL>`: actual number of generated interactions before filtering, copied unchanged by the filter (including repeated filtering). `-1` means the muon never crossed the material; `0` means it crossed but no interactions were generated (including REST, where generation is disabled).
-- branch `muon_pPythia_<VOL>`: scalar beam momentum passed to Pythia6 in GeV/c, taken from the first path slice in that material. Set to `-1` when Pythia is not initialized for that material.
+- branch `muon_pPythia_<VOL>`: scalar beam momentum passed to Pythia6 in GeV/c, taken from the first path slice in that material. Set to `-1` when Pythia is not initialized for that material, and always with `--pythia-bin-width` > 0 (then see `mudis_DISpPythia_<VOL>`).
+- branches `mudis_DISpVertex_<VOL>` and `mudis_DISpPythia_<VOL>` (one value per interaction, GeV/c): momentum of the muon path piece holding the vertex, and beam momentum Pythia6 was started with (the material's entry momentum, or with `--pythia-bin-width` > 0 the centre of the vertex momentum's bin). Absent in files made before them; the filter copies them.
 - vector branches mudis_*: DIS events information for each material. The vector size is variable and is determined by the actual per-entry `muon_nDISevt_<VOL>` count.
 - branches mudis_DISproducts_* : all DIS daughters in each material <VOL>, with all DIS events stored together. Use `mudis_nDISdaughters_<VOL>` to determine the actual daughter ranges per DIS event.
 

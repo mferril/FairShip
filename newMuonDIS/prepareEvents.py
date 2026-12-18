@@ -55,6 +55,24 @@ parser.add_argument("-g", "--geoFile", dest="geoFile", help="ROOT geofile", requ
 parser.add_argument("--muon-shield-field-map", help="Shield field map (default: geometry shieldName)")
 parser.add_argument("--muon-shield-field-z", type=float, help="Shield map z offset in cm (default: geometry entrance)")
 parser.add_argument(
+    "--pythia-bin-width",
+    type=float,
+    default=0.0,
+    help="0 (default): start Pythia6 twice per muon and material, at the momentum where the muon enters the "
+    "material. r > 0: bin every interaction by its vertex momentum (momentum of the path piece holding the vertex) "
+    "in logarithmic bins of relative width r from 2 GeV/c, and start Pythia6 once per muon charge, target and bin, "
+    "at the bin's log centre (within a factor sqrt(1 + r) of the vertex momentum, e.g. 0.5%% for r = 0.01). "
+    "A tiny r, e.g. 1e-6, gives the vertex momentum itself (the reference without binning)",
+)
+parser.add_argument(
+    "--pythia-warmup",
+    type=int,
+    default=0,
+    help="0 (default): no warm-up. N > 0: after every Pythia6 start, generate N events and throw them away (not "
+    "written, not counted, no weight change), so that Pythia6 raises the cross-section maxima it estimated too low "
+    "at the start before the kept events are generated (e.g. 1000)",
+)
+parser.add_argument(
     "--poca-jump-threshold",
     type=float,
     default=1.0,
@@ -71,6 +89,10 @@ parser.add_argument(
 args = parser.parse_args()
 if not math.isfinite(args.poca_jump_threshold) or args.poca_jump_threshold < 0:
     parser.error("--poca-jump-threshold must be finite and nonnegative")
+if not math.isfinite(args.pythia_bin_width) or not 0 <= args.pythia_bin_width <= 1:
+    parser.error("--pythia-bin-width must be 0 (off) or a relative width in (0, 1]")
+if args.pythia_warmup < 0:
+    parser.error("--pythia-warmup must be 0 (off) or a positive number of events")
 
 if args.debug == 0:
     r.gErrorIgnoreLevel = r.kWarning
@@ -123,6 +145,12 @@ logging.info("Muon shield field map: %s", shield_path)
 if args.check_all_volumes:
     muDis.CheckAllVolumes()
 muDis.SetPocaJumpThreshold(args.poca_jump_threshold)
+if not muDis.SetPythiaBinWidth(args.pythia_bin_width):
+    sys.exit(1)
+logging.info("Pythia6 momentum bin width: %g (0 = one start per muon and material)", args.pythia_bin_width)
+if not muDis.SetPythiaWarmup(args.pythia_warmup):
+    sys.exit(1)
+logging.info("Pythia6 warm-up: %d events thrown away after each start (0 = none)", args.pythia_warmup)
 ok = muDis.init(args.n_events, args.start_event, 2.0, args.nDIS, theseed, args.z_max, args.z_min)
 if not ok:
     print("Invalid initialisation. Doing nothing.")

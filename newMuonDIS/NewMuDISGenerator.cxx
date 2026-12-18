@@ -271,7 +271,10 @@ Bool_t NewMuDISGenerator::ReadEvent(FairPrimaryGenerator* cpg) {
     fMuonEntry = static_cast<Int_t>(fnmu);
     fDISIndex = fnmuDis;
     // DISxsec is not reliable yet; retain the -1 placeholder.
-    fPythiaP = lBr->pPythia;
+    // Pythia6 momentum of this interaction; files made before the per-DIS
+    // branch have only the per-material value.
+    fPythiaP = lBr->DISpPythia->empty() ? lBr->pPythia
+                                        : (*lBr->DISpPythia)[fnmuDis];
     for (unsigned material = 0; material < nMats; ++material) {
       fNGenerated[material] = finEv.br[material].nDISevtsGenerated;
     }

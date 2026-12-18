@@ -1027,6 +1027,11 @@ void MuDISFilter::ProcessEvents() {
         out.DISvy.push_back(in.DISvy->at(idis));
         out.DISvz.push_back(in.DISvz->at(idis));
         out.DISvt.push_back(in.DISvt->at(idis));
+        // Optional per-DIS momenta: empty in files made before them.
+        if (!in.DISpVertex->empty())
+          out.DISpVertex.push_back(in.DISpVertex->at(idis));
+        if (!in.DISpPythia->empty())
+          out.DISpPythia.push_back(in.DISpPythia->at(idis));
         out.nDISdau.push_back(daughters.size());
         out.DISparticles.insert(out.DISparticles.end(), daughters.begin(),
                                 daughters.end());

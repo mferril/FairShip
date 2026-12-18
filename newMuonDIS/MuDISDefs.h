@@ -52,14 +52,20 @@ struct MuonDISBranches {
   int nDISevts;  // per input muon per volume
   int nDISevtsGenerated =
       -1;                // actual count before filtering; -1 if not crossed
-  double pPythia = -1.;  // beam momentum passed to Pythia, in GeV/c
-  double wDIS;           // per input muon per volume
+  // beam momentum passed to Pythia, in GeV/c; -1 with one Pythia6 start per
+  // momentum bin (--pythia-bin-width > 0): then see DISpPythia
+  double pPythia = -1.;
+  double wDIS;                  // per input muon per volume
   std::vector<double> DISxsec;  // per input muon per DIS
   std::vector<bool> DIStarget;  // per input muon per DIS, p=true, n=false
   std::vector<double> DISvx;
   std::vector<double> DISvy;
   std::vector<double> DISvz;
   std::vector<double> DISvt;
+  // per DIS: muon momentum of the path piece holding the vertex, in GeV/c
+  std::vector<double> DISpVertex;
+  // per DIS: beam momentum Pythia6 was started with, in GeV/c
+  std::vector<double> DISpPythia;
   std::vector<int> nDISdau;               // per DIS event muon
   std::vector<DISparticle> DISparticles;  // all DIS events together.
 
@@ -74,6 +80,8 @@ struct MuonDISBranches {
     aT->Branch("mudis_DISvy_" + aLabel, &DISvy);
     aT->Branch("mudis_DISvz_" + aLabel, &DISvz);
     aT->Branch("mudis_DISvt_" + aLabel, &DISvt);
+    aT->Branch("mudis_DISpVertex_" + aLabel, &DISpVertex);
+    aT->Branch("mudis_DISpPythia_" + aLabel, &DISpPythia);
     aT->Branch("mudis_nDISdaughters_" + aLabel, &nDISdau);
     aT->Branch("mudis_DISproducts_" + aLabel, &DISparticles);
   };
@@ -83,6 +91,10 @@ struct MuonDISBranches {
     nDISevtsGenerated = -1;
     pPythia = -1.;
     wDIS = 1;
+    DISpVertex.clear();
+    DISpVertex.reserve(nDIS);
+    DISpPythia.clear();
+    DISpPythia.reserve(nDIS);
     DISxsec.clear();
     DISxsec.reserve(nDIS);
     DIStarget.clear();
@@ -229,18 +241,25 @@ struct MuonDISInBranches {
   std::vector<double>* DISvy = nullptr;
   std::vector<double>* DISvz = nullptr;
   std::vector<double>* DISvt = nullptr;
+  // Optional (files made before these branches: absent, read as empty).
+  std::vector<double>* DISpVertex = nullptr;
+  std::vector<double>* DISpPythia = nullptr;
   std::vector<int>* nDISdau = nullptr;               // per DIS event muon
   std::vector<DISparticle>* DISparticles = nullptr;  // all DIS events together.
 
   bool IsValid() const {
     if (nDISevts < 0 || !DISxsec || !DIStarget || !DISvx || !DISvy || !DISvz ||
-        !DISvt || !nDISdau || !DISparticles)
+        !DISvt || !DISpVertex || !DISpPythia || !nDISdau || !DISparticles)
       return false;
     const auto size = static_cast<std::size_t>(nDISevts);
     if (DISxsec->size() != size || DIStarget->size() != size ||
         DISvx->size() != size || DISvy->size() != size ||
         DISvz->size() != size || DISvt->size() != size ||
         nDISdau->size() != size)
+      return false;
+    // The optional per-DIS momenta are either absent (empty) or complete.
+    if ((!DISpVertex->empty() && DISpVertex->size() != size) ||
+        (!DISpPythia->empty() && DISpPythia->size() != size))
       return false;
     std::size_t total = 0;
     for (int count : *nDISdau) {
@@ -264,6 +283,8 @@ struct MuonDISInBranches {
     DISvy = &fStorage.DISvy;
     DISvz = &fStorage.DISvz;
     DISvt = &fStorage.DISvt;
+    DISpVertex = &fStorage.DISpVertex;
+    DISpPythia = &fStorage.DISpPythia;
     nDISdau = &fStorage.nDISdau;
     DISparticles = &fStorage.DISparticles;
   }
@@ -281,6 +302,10 @@ struct MuonDISInBranches {
     ok &= BindInputBranch(tree, "mudis_DISvy_" + label, &DISvy);
     ok &= BindInputBranch(tree, "mudis_DISvz_" + label, &DISvz);
     ok &= BindInputBranch(tree, "mudis_DISvt_" + label, &DISvt);
+    ok &= BindInputBranch(tree, "mudis_DISpVertex_" + label, &DISpVertex,
+                          false);
+    ok &= BindInputBranch(tree, "mudis_DISpPythia_" + label, &DISpPythia,
+                          false);
     ok &= BindInputBranch(tree, "mudis_nDISdaughters_" + label, &nDISdau);
     ok &= BindInputBranch(tree, "mudis_DISproducts_" + label, &DISparticles);
     return ok;
@@ -310,6 +335,8 @@ struct MuonDISInBranches {
     if (DISvy) lOut << Print(*DISvy, "DISvy");
     if (DISvz) lOut << Print(*DISvz, "DISvz");
     if (DISvt) lOut << Print(*DISvt, "DISvt");
+    if (DISpVertex) lOut << Print(*DISpVertex, "DISpVertex");
+    if (DISpPythia) lOut << Print(*DISpPythia, "DISpPythia");
     if (nDISdau) lOut << Print(*nDISdau, "nDISdau");
     if (DISparticles) lOut << Print(*DISparticles, "DISparticles");
 
