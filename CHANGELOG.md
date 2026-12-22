@@ -24,6 +24,7 @@ it in future.
 
 ### Changed
 
+* FairShip compiles with the C++ standard its ROOT was built with, unless `CMAKE_CXX_STANDARD` is set, and needs at least C++20. A C++20 ROOT, as in the CVMFS releases, gives a C++20 build. The pixi environment now uses the C++23 ROOT build, so it compiles as C++23. #1600
 * The hit lists in `Tracklets` and `fitTrack2MC` now come from fitted states. They therefore leave out any surface that ACTS skipped. #1537
 * The on/off flags of `run_fixedTarget.py` and `makeCascade.py` that default to off are now plain switches (`store_true`), so their `--no-` forms (`--no-charm`, `--no-G4only`, `--no-AddMuonShield`, ...) are gone. Leaving the flag out does the same. `--AddHadronAbsorberOnly` and `--AddMuonShieldField`, which default to on, keep `--no-AddHadronAbsorberOnly` and `--no-AddMuonShieldField` (#1280).
 * With `--MuonBackFromOrigin`, `FollowAllParticles()` no longer restarts the scored tracks where they left the scoring plane: like the muons, they start again at their production vertex. Starting at the plane is what the default `--MuonBack` replay does.
@@ -40,6 +41,7 @@ it in future.
 
 ### Removed
 
+* Removed `run_prod.py` as it is not used anymore
 * The unused copy of `makeProd` in `muonShieldOptimization/ana_ShipMuon.py`; `run_prod.makeProd` is the maintained one.
 
 ### Removed
@@ -60,6 +62,7 @@ it in future.
 * `analysis_toolkit.dist_to_innerwall` returns 0 for vertices outside the decay volume, as documented. The preselection was not affected.
 * `DPPythia8Generator` in QCD mode (`-A qcd`) places the decay vertex along the dark photon copy that decays. Pythia's record holds the dark photon two or more times there, and one of the copies was picked at random (#1153), so in about 70 % of the events the vertex was on the beam axis and the decay products did not point back to it. The vessel acceptance now rejects about 50 % (2 GeV) and 37 % (4 GeV) of the Pythia events in QCD mode, where it rejected none. For anyone normalising QCD samples: `nrOfGeoRejections()` is no longer 0, and `nrOfDP()` now counts dark photons rather than copies. The stored mother of the dark photon in QCD mode is now the incoming parton, so each event holds one dark photon track.
 * The ACTS track finding kept the first-pass fits of all candidates in memory until the ambiguity resolution. A neutrino DIS event with thousands of candidates took 8 GB, and 14 GB with the passive material. The fits are now dropped as they are made, and the same event needs 1.6 GB, with the same tracks.
+* `ShipMCTrack::GetMass` and `GetEnergy` gave spacelike particles such as virtual photons their PDG mass and an energy equal to the momentum. They read every negative stored mass as "mass not stored", the marker for old files, although a negative mass also marks a spacelike particle. Only the default value, -1, now means "not stored"; other negative masses are returned as stored and the energy uses the negative m^2.
 
 ## 26.11 - 2026-11-26
 
