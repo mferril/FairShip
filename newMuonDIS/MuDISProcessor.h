@@ -105,9 +105,12 @@ class MuDISProcessor {
   Long64_t fKeptViolations = 0;    // kept events with MSTI(10) = 1
   Long64_t fKeptEvents = 0;        // kept events (generated and stored)
   double fWarmupSeconds = 0.;      // time spent in warm-up events
+  Long64_t fFailedStarts = 0;  // starts with nothing to generate, MSTI(53) = 1
+  Long64_t fDroppedDIS = 0;    // interactions of failed starts (bin width > 0)
   // Start Pythia6 for beam (e.g. "gamma/mu+") on target ("p+" or "n0") at
-  // momentum P in GeV/c, then run the warm-up.
-  void startPythia6(const std::string& beam, const char* target, double P);
+  // momentum P in GeV/c, then run the warm-up. Returns false, without warm-up,
+  // if Pythia6 reports that it has nothing to generate (MSTI(53) = 1).
+  bool startPythia6(const std::string& beam, const char* target, double P);
   // Generate one kept event and count it (and its maximum violation).
   void generateKeptEvent();
   Long64_t fBelowPythiaMin = 0;  // vertices with momentum below fMinPythiaP
@@ -123,6 +126,7 @@ class MuDISProcessor {
     Long64_t bin;      // logarithmic momentum bin of pVertex
     double pPythia = -1.;
     double xsec = -1.;
+    bool failed = false;  // its Pythia6 start had nothing to generate: dropped
     std::vector<DISparticle> daughters;
   };
   // One muon waiting for its interactions (--pythia-bin-width > 0).

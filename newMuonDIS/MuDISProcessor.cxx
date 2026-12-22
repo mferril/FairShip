@@ -93,11 +93,18 @@ bool MuDISProcessor::SetPythiaWarmup(int n) {
   return true;
 }
 
-void MuDISProcessor::startPythia6(const std::string& beam, const char* target,
+bool MuDISProcessor::startPythia6(const std::string& beam, const char* target,
                                   double P) {
   fPythia->Initialize("FIXT", beam.c_str(), target, P);
   ++fPythiaStarts;
-  if (fPythiaWarmup <= 0) return;
+  // With MSTP(127) = 1 (initPythia6), Pythia6 reports through MSTI(53) that it
+  // has nothing to generate instead of stopping. Generating events would then
+  // loop forever, so there is no warm-up either.
+  if (fPythia->GetMSTI(53) == 1) {
+    ++fFailedStarts;
+    return false;
+  }
+  if (fPythiaWarmup <= 0) return true;
   // Pythia6 has its own random generator (PYR), so the warm-up does not
   // change the vertices, which are sampled with gRandom.
   const auto start = std::chrono::steady_clock::now();
@@ -108,6 +115,7 @@ void MuDISProcessor::startPythia6(const std::string& beam, const char* target,
   const std::chrono::duration<double> seconds =
       std::chrono::steady_clock::now() - start;
   fWarmupSeconds += seconds.count();
+  return true;
 }
 
 void MuDISProcessor::generateKeptEvent() {
@@ -137,6 +145,9 @@ void MuDISProcessor::initPythia6() {
   fPythia->SetMSTU(11, 11);
   // For standard output stream it would be:
   // fPythia->SetMSTU(11, 6);
+  // Report a failed initialisation through MSTI(53) instead of stopping, so
+  // that a muon without any process to generate can be skipped.
+  fPythia->SetMSTP(127, 1);
 }
 
 void MuDISProcessor::rotate(const TVector3& pvec, const double& theta,
@@ -338,7 +349,12 @@ void MuDISProcessor::generateDISevents(const std::string& tType,
               << ". Doing nothing.";
     return;
   }
-  startPythia6(tType, "p+", P);  // target = proton
+  if (!startPythia6(tType, "p+", P)) {  // target = proton
+    LOG(warn) << " --- Pythia found nothing to generate for momentum " << P
+              << " in material " << aLabel
+              << " on a proton target. Skipping this muon.";
+    return;
+  }
   aDISBr.pPythia = P;
   bool isProton = true;
   // print summary of initialisation params
@@ -353,7 +369,13 @@ void MuDISProcessor::generateDISevents(const std::string& tType,
     //@FIXME AMM - half-way through, we change to neutron target with 50-50 :
     //---> update to real material ??
     if (ia == static_cast<int>(fnDIS / 2)) {
-      startPythia6(tType, "n0", P);  // target = neutron
+      if (!startPythia6(tType, "n0", P)) {  // target = neutron
+        LOG(warn) << " --- Pythia found nothing to generate for momentum " << P
+                  << " in material " << aLabel
+                  << " on a neutron target. Keeping only the " << ia
+                  << " proton events for this muon.";
+        break;
+      }
       isProton = false;
     }
 
@@ -515,7 +537,20 @@ void MuDISProcessor::generateBinnedDIS() {
         fMinPythiaP *
         std::exp((static_cast<double>(head.bin) + 0.5) *
                  std::log1p(fPythiaBinWidth));
-    startPythia6(head.beam, head.proton ? "p+" : "n0", pPythia);
+    if (!startPythia6(head.beam, head.proton ? "p+" : "n0", pPythia)) {
+      // Dropped with their share of the muon's weight, like the vertices below
+      // the Pythia6 minimum momentum (sampleDISvertices).
+      LOG(warn) << " --- Pythia found nothing to generate for momentum "
+                << pPythia << " (" << head.beam << " on a "
+                << (head.proton ? "proton" : "neutron")
+                << " target). Dropping the " << end - first
+                << " interactions of this momentum bin.";
+      for (std::size_t k = first; k < end; ++k)
+        fPendingDIS[order[k]].failed = true;
+      fDroppedDIS += static_cast<Long64_t>(end - first);
+      first = end;
+      continue;
+    }
     for (std::size_t k = first; k < end; ++k) {
       auto& dis = fPendingDIS[order[k]];
       generateKeptEvent();
@@ -575,8 +610,17 @@ void MuDISProcessor::writeBinnedMuons() {
     foutEv.pathLengthByMat = muon.pathLengthByMat;
     // Move the contents: the output branches keep the addresses of foutEv.br.
     for (unsigned i = 0; i < nMats; ++i) foutEv.br[i] = std::move(muon.br[i]);
+    // Pass 1 filled the vertex branches of each material in the order of
+    // fPendingDIS; remember the positions of the dropped interactions.
+    std::array<std::size_t, nMats> position{};
+    std::array<std::vector<std::size_t>, nMats> dropped;
     for (std::size_t k = muon.firstDIS; k < muon.endDIS; ++k) {
       auto& dis = fPendingDIS[k];
+      const std::size_t pos = position[dis.mat]++;
+      if (dis.failed) {
+        dropped[dis.mat].push_back(pos);
+        continue;
+      }
       auto& br = foutEv.br[dis.mat];
       br.DISpPythia.push_back(dis.pPythia);
       br.DISxsec.push_back(dis.xsec);
@@ -584,6 +628,24 @@ void MuDISProcessor::writeBinnedMuons() {
       br.DISparticles.insert(br.DISparticles.end(), dis.daughters.begin(),
                              dis.daughters.end());
       std::vector<DISparticle>().swap(dis.daughters);  // free as we go
+    }
+    // Remove the dropped interactions from the vertex branches, last first so
+    // that the remembered positions stay valid. wDIS is unchanged: their share
+    // of the weight is dropped with them.
+    for (unsigned i = 0; i < nMats; ++i) {
+      if (dropped[i].empty()) continue;
+      auto& br = foutEv.br[i];
+      for (auto it = dropped[i].rbegin(); it != dropped[i].rend(); ++it) {
+        const auto at = static_cast<std::ptrdiff_t>(*it);
+        br.DIStarget.erase(br.DIStarget.begin() + at);
+        br.DISvx.erase(br.DISvx.begin() + at);
+        br.DISvy.erase(br.DISvy.begin() + at);
+        br.DISvz.erase(br.DISvz.begin() + at);
+        br.DISvt.erase(br.DISvt.begin() + at);
+        br.DISpVertex.erase(br.DISpVertex.begin() + at);
+      }
+      br.nDISevts -= static_cast<int>(dropped[i].size());
+      br.nDISevtsGenerated = br.nDISevts;
     }
     fouttree->Fill();
     ++written;
@@ -604,6 +666,8 @@ void MuDISProcessor::ProcessMuons() {
   fKeptViolations = 0;
   fKeptEvents = 0;
   fWarmupSeconds = 0.;
+  fFailedStarts = 0;
+  fDroppedDIS = 0;
   fBelowPythiaMin = 0;
   fPendingDIS.clear();
   fPendingMuons.clear();
@@ -820,17 +884,25 @@ void MuDISProcessor::ProcessMuons() {
     writeBinnedMuons();
   }
   LOG(info) << "Pythia6 starts: " << fPythiaStarts;
+  LOG(info) << "Pythia6 starts with nothing to generate (MSTI(53) = 1): "
+            << fFailedStarts;
+  // No warm-up after a start with nothing to generate.
   LOG(info) << "Pythia6 warm-up: " << fPythiaWarmup
             << " events thrown away after each start, "
-            << fPythiaStarts * static_cast<Long64_t>(fPythiaWarmup)
+            << (fPythiaStarts - fFailedStarts) *
+                   static_cast<Long64_t>(fPythiaWarmup)
             << " in total, " << fWarmupSeconds << " s, " << fWarmupViolations
             << " of them with a maximum violation (MSTI(10) = 1)";
   LOG(info) << "Pythia6 kept events: " << fKeptEvents << ", "
             << fKeptViolations
             << " of them with a maximum violation (MSTI(10) = 1)";
-  if (binned)
+  if (binned) {
     LOG(info) << "Vertices below the Pythia6 minimum momentum " << fMinPythiaP
               << " GeV/c, not generated: " << fBelowPythiaMin;
+    LOG(info) << "Interactions dropped because their Pythia6 start had "
+                 "nothing to generate: "
+              << fDroppedDIS;
+  }
 
   LOG(info) << "Found " << nplus << " mu+ and " << nminus << " mu-."
             << std::endl

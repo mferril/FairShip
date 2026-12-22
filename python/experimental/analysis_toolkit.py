@@ -40,8 +40,7 @@ class selection_check:
         candidate_pos = ROOT.TVector3()
         candidate.GetVertex(candidate_pos)
 
-        d1, d2 = candidate.GetDaughter(0), candidate.GetDaughter(1)
-        d1_mc, d2_mc = self.tree.fitTrack2MC[d1], self.tree.fitTrack2MC[d2]
+        daughters_mc = {self.tree.fitTrack2MC[d] for d in candidate.GetDaughters()}
 
         time_vtx_from_strawhits = []
 
@@ -49,7 +48,7 @@ class selection_check:
             if not (int(str(hit.GetDetectorID())[:1]) == 1 or int(str(hit.GetDetectorID())[:1]) == 2):
                 continue
 
-            if not (hit.GetTrackID() == d1_mc or hit.GetTrackID() == d2_mc):
+            if hit.GetTrackID() not in daughters_mc:
                 continue
 
             t_straw = hit.GetTime()
@@ -75,8 +74,8 @@ class selection_check:
 
         return t_vtx  # units in ns
 
-    def impact_parameter(self, candidate):
-        """Calculate the impact parameter of the candidate relative to (0,0,target.z0)."""
+    def impact_parameter_vector(self, candidate) -> ROOT.TVector3:
+        """Return the vector from the candidate's line of flight to (0,0,target.z0) at closest approach, in cm."""
         candidate_pos = ROOT.TVector3()
         candidate.GetVertex(candidate_pos)
 
@@ -84,20 +83,18 @@ class selection_check:
         candidate.Momentum(candidate_mom)
         target_point = ROOT.TVector3(0, 0, self.ship_geo.target.z0)
 
-        projection_factor = 0
-        if hasattr(candidate_mom, "P"):
-            P = candidate_mom.P()
-        else:
-            P = candidate_mom.Mag()
-        for i in range(3):
-            projection_factor += candidate_mom(i) / P * (target_point(i) - candidate_pos(i))
+        direction = candidate_mom.Vect().Unit()
+        offset = target_point - candidate_pos
+        return offset - direction * offset.Dot(direction)
 
-        dist = 0
-        for i in range(3):
-            dist += (target_point(i) - candidate_pos(i) - projection_factor * candidate_mom(i) / P) ** 2
-        dist = ROOT.TMath.Sqrt(dist)
+    def impact_parameter(self, candidate):
+        """Calculate the impact parameter of the candidate relative to (0,0,target.z0)."""
+        return self.impact_parameter_vector(candidate).Mag()  # in cm
 
-        return dist  # in cm
+    def impact_parameter_xy(self, candidate) -> tuple[float, float]:
+        """Return the x and y components of the impact parameter vector, in cm (see impact_parameter_vector)."""
+        ip = self.impact_parameter_vector(candidate)
+        return ip.X(), ip.Y()
 
     def dist_to_innerwall(self, candidate) -> float | int:
         """Calculate the minimum distance(in XY plane) of the candidate decay vertex to the inner wall of the decay vessel. If outside the decay volume, return 0."""
@@ -110,7 +107,7 @@ class selection_check:
         min_distance = float("inf")
 
         node = self.geometry_manager.FindNode(*position)
-        if not node:
+        if not node or not node.GetName().startswith("decay_medium"):
             return 0  # is outside the decay volume
 
         # Loop over directions in the XY plane
@@ -139,10 +136,8 @@ class selection_check:
     def nDOF(self, candidate):
         """Return the number of degrees of freedom (nDOF) for the particle's daughter tracks."""
         nmeas = []
-        t1, t2 = candidate.GetDaughter(0), candidate.GetDaughter(1)
-
         tracks = get_tracks(self.tree)
-        for tr in [t1, t2]:
+        for tr in candidate.GetDaughters():
             nmeas.append(round(track_info(tracks[tr], self.acts_tracks).ndf))
 
         return np.array(nmeas)
@@ -154,9 +149,8 @@ class selection_check:
         momentum cut.
         """
         daughter_mom = []
-        t1, t2 = candidate.GetDaughter(0), candidate.GetDaughter(1)
         tracks = get_tracks(self.tree)
-        for trD in [t1, t2]:
+        for trD in candidate.GetDaughters():
             info = track_info(tracks[trD], self.acts_tracks)
             if not info.converged or info.mom is None or info.ndf <= 0:
                 daughter_mom.append(-1.0)
@@ -195,11 +189,9 @@ class selection_check:
         Tracks without a usable fit yield infinity, which fails the
         preselection chi^2 cut.
         """
-        t1, t2 = candidate.GetDaughter(0), candidate.GetDaughter(1)
-
         chi2ndf = []
         tracks = get_tracks(self.tree)
-        for tr in [t1, t2]:
+        for tr in candidate.GetDaughters():
             info = track_info(tracks[tr], self.acts_tracks)
             if not info.converged or info.ndf <= 0:
                 chi2ndf.append(float("inf"))

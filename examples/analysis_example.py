@@ -4,6 +4,7 @@
 
 """Example script for usage of the analysis_toolkit for signal selection."""
 
+import itertools
 from argparse import ArgumentParser
 
 import ROOT
@@ -59,6 +60,8 @@ def main() -> None:
         100,
     )
     ut.bookHist(hist_dict, "impact_parameter", "Impact parameter; cm", 200, 100, 100)
+    ut.bookHist(hist_dict, "impact_parameter_x", "Impact parameter, x component; cm", 200, 100, 100)
+    ut.bookHist(hist_dict, "impact_parameter_y", "Impact parameter, y component; cm", 200, 100, 100)
     ut.bookHist(hist_dict, "dist_to_innerwall", "Distance to inner wall; cm", 200, 100, 100)
     ut.bookHist(
         hist_dict,
@@ -107,14 +110,22 @@ def main() -> None:
         for candidate_id_in_event, signal in enumerate(event.Particles):
             hist_dict["candidate_time"].Fill(selection.define_candidate_time(signal))
             hist_dict["impact_parameter"].Fill(selection.impact_parameter(signal))
+            ip_x, ip_y = selection.impact_parameter_xy(signal)
+            hist_dict["impact_parameter_x"].Fill(ip_x)
+            hist_dict["impact_parameter_y"].Fill(ip_y)
             hist_dict["dist_to_innerwall"].Fill(selection.dist_to_innerwall(signal))
             hist_dict["dist_to_vesselentrance"].Fill(selection.dist_to_vesselentrance(signal))
             hist_dict["DOCA"].Fill(selection.DOCA(signal))
             hist_dict["inv_mass"].Fill(selection.invariant_mass(signal))
             hist_dict["len_Particles"].Fill(len(tree.Particles))
-            hist_dict["d_mom"].Fill(*selection.daughtermomentum(signal))
-            hist_dict["nDOF"].Fill(*selection.nDOF(signal))
-            hist_dict["chi2nDOF"].Fill(*selection.chi2nDOF(signal))
+            # One entry per pair of daughters
+            for name, values in (
+                ("d_mom", selection.daughtermomentum(signal)),
+                ("nDOF", selection.nDOF(signal)),
+                ("chi2nDOF", selection.chi2nDOF(signal)),
+            ):
+                for a, b in itertools.combinations(values, 2):
+                    hist_dict[name].Fill(a, b)
 
             IP_cut = 250
             preselection_flag = selection.preselection_cut(signal, IP_cut=IP_cut, show_table=False)

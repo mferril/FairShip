@@ -8,15 +8,10 @@ platforms = ["linux-64"]
 # Core HEP packages (conda-forge)
 root = ">=6.38"
 geant4 = ">=11.3"
-# Geant4Config.cmake calls find_dependency() on EXPAT, ZLIB and Freetype, each of
-# which needs headers and a CMake config. Since the v1-recipe modernisation
-# (conda-forge/geant4-feedstock#104) the conda-forge geant4 package brings in only
-# the runtime libexpat / libzlib / libfreetype, so find_package(Geant4) fails
-# unless the environment supplies these itself.
-expat = "*"
-zlib = "*"
-freetype = "*"
-pythia8 = ">=8.312"
+# ROOT's EGPythia8 C++ module embeds the Pythia 8 headers it was built with,
+# so ROOT has to match this version. The SHiP channel's ROOT is built against
+# conda-forge's pythia8 8.318.
+pythia8 = ">=8.318"
 evtgen = ">=2.2"
 fmt = "*"
 # Available on both channels — pin to conda-forge so a future SHiP-channel
@@ -51,6 +46,10 @@ geant4-vmc = ">=6.7"
 fairroot = ">=19.0"
 genfit = ">=2.3"
 rootegpythia6 = "*"
+# GENIE tools (gevgen, gmkspl, gntpc) for macro/makeGenieEvents.py. The
+# configs in shipgen/genie_config use Pythia8Decayer2023, which needs the
+# pythia8 build; the pythia6 build stops with a FATAL error.
+genie = { version = "3.06.*", build = "pythia8*" }
 # Physics-metrics extraction/comparison CLIs used by the ci-* tasks.
 ship-ci-metrics = "*"
 # tauolapp and photospp are runtime-only (not needed for build)
@@ -121,7 +120,7 @@ cmd = "bash -c 'set -o pipefail; python python/experimental/check_overlaps.py --
 cmd = "python macro/getGeoInformation.py --geometry geo_ci-test.root --level 2"
 
 [tasks.ci-reco]
-cmd = "python macro/ShipReco.py -f sim_ci-test.root -g geo_ci-test.root --patRec AR --Debug"
+cmd = "python macro/ShipReco.py -f sim_ci-test.root -g geo_ci-test.root --Debug"
 
 [tasks.ci-ana]
 cmd = "python macro/ShipAna.py -f sim_ci-test.root -r sim_ci-test_rec.root -g geo_ci-test.root"
@@ -147,6 +146,12 @@ cmd = "python macro/run_simScript.py -n 5 -i 100 -f tests/data/muonback_smoke.ro
 # they entered the scoring plane behind the hadron absorber.
 [tasks.ci-sim-muonback-plane]
 cmd = "python macro/run_simScript.py -f tests/data/muonback_plane_smoke.root -S 42 -s 42 --MuonBack --FollowMuon --FastMuon --tag ci-muonback-plane && python tests/check_muonback_plane.py tests/data/muonback_plane_smoke.root sim_ci-muonback-plane.root --geo geo_ci-muonback-plane.root"
+
+# The same input with --MuonBackFromOrigin: the muons start again at their
+# production vertex, as before the start-at-plane replay. No smearing or
+# painting, so that the start points can be compared with the input.
+[tasks.ci-sim-muonback-origin]
+cmd = "python macro/run_simScript.py -f tests/data/muonback_plane_smoke.root -S 42 -s 42 --MuonBack --MuonBackFromOrigin --SmearBeam 0 --PaintBeam 0 --FollowMuon --FastMuon --tag ci-muonback-origin && python tests/check_muonback_plane.py tests/data/muonback_plane_smoke.root sim_ci-muonback-origin.root --from-origin"
 
 # --- CI plot rendering tasks ---
 # Wrap ship-metrics-render (ship-ci-metrics) for each per-job output set. The

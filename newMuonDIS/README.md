@@ -262,7 +262,10 @@ geometry scan (also available as `MuDISProcessor::CheckAllVolumes()`).
   option (first half of `-d` on protons). A vertex whose momentum is below
   2 GeV/c is not generated, and its share of `wDIS` is dropped (the weight is
   divided by all sampled vertices). The vertices of all muons and the outgoing
-  particles of all interactions are held in memory until pass 3. The width is
+  particles of all interactions are held in memory until pass 3. If Pythia6
+  reports at the start of a bin that it has nothing to generate (`MSTI(53)`),
+  the interactions of that bin are dropped in the same way, with their share
+  of `wDIS`, and the log counts them. The width is
   stored in the output file as `TParameter<double>` `pythiaBinWidth`.
 
 - Option `prepareEvents.py --pythia-warmup N` (default 0: no warm-up). At
@@ -279,7 +282,8 @@ geometry scan (also available as `MuDISProcessor::CheckAllVolumes()`).
   at 3, 10, 80 and 200 GeV/c: N = 1000 gives the same events as one long run.
   The log reports the warm-up time, how many warm-up and kept events violated
   a maximum (`MSTI(10)`), and N is stored as `TParameter<int>`
-  `pythiaWarmup`.
+  `pythiaWarmup`. There is no warm-up after a start with nothing to generate
+  (`MSTI(53)`), because generating events would then never end.
 
 ## Structure of output tree:
 
